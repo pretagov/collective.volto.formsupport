@@ -15,6 +15,10 @@ question's `field_id`) meets a condition (`is`, and `to` where it compares):
 Rules with the same action must all hold. Conditions: `value_is`,
 `value_is_not`, `filled`, `empty`, and `always` (no earlier question: the rule
 always holds).
+
+A question with no `rules` list is read as before: the one show-when rule
+volto-form-block stores (`show_when_when`, `show_when_is`, `show_when_to`), for
+the forms of the sites that use it. A question carrying both is an error.
 """
 import unittest
 
@@ -175,16 +179,28 @@ class TestRules(unittest.TestCase):
         changed = self.submit(qs, answers(ref="XYZ-9"))
         self.assertIn("readonly", self.errors(changed)["ref"])
 
-    # one format
+    # the three fields other sites' forms still use
 
-    def test_the_old_show_when_fields_are_not_read(self):
-        # A question's rules are its `rules` list; nothing reads the three old
-        # fields any more, so a question carrying only those is always shown.
-        response = self.submit(
-            [
-                question("topic"),
-                short("detail", show_when_when="topic", show_when_is="value_is", show_when_to="other"),
-            ],
-            answers(topic="news", detail="far too long"),
-        )
+    def test_the_old_show_when_fields_still_work(self):
+        # A question with no rules list is read as before: show when, by the
+        # trigger question's answer, is and is not.
+        old = dict(show_when_when="topic", show_when_is="value_is", show_when_to="other")
+        qs = [question("topic"), short("detail", **old)]
+        hidden = self.submit(qs, answers(topic="news", detail="far too long"))
+        self.assertEqual(hidden.status_code, 200, hidden.text)
+        shown = self.submit(qs, answers(topic="other", detail="far too long"))
+        self.assertIn("detail", self.errors(shown))
+
+    def test_always_shown_the_old_way(self):
+        response = self.submit([short("detail", show_when_when="always")], answers(detail="far too long"))
         self.assertIn("detail", self.errors(response))
+
+    def test_a_question_with_both_is_an_error(self):
+        # Two rules for one question, which could disagree: refused, not one
+        # silently winning.
+        rules = [{"@id": "r1", "action": "show", "when": "topic", "is": "value_is", "to": "other"}]
+        response = self.submit(
+            [question("topic"), short("detail", rules=rules, show_when_when="topic", show_when_to="news")],
+            answers(topic="other", detail="x"),
+        )
+        self.assertEqual(response.status_code, 500, response.text)

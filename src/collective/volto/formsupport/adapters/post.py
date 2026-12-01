@@ -66,6 +66,15 @@ class PostAdapter:
         }
         errors = {}
         for field in filtered_fields:
+            if field.rules is None:
+                # No rules list: the one show-when rule volto-form-block
+                # stores, read as it always has been.
+                if not self.shown_the_old_way(field, filtered_fields):
+                    continue
+                field_errors = field.validate(self.request)
+                if field_errors:
+                    errors[field.field_id] = field_errors
+                continue
             # Hidden by its show rules: the question does not apply, and an
             # answer it could not be given is not refused.
             if rules_hold(field.rules, "show", answers) is False:
@@ -99,6 +108,20 @@ class PostAdapter:
         #     field.validate(request=self.request)
 
         return self.form_data
+
+    @staticmethod
+    def shown_the_old_way(field, filtered_fields):
+        """A question's show-when rule as volto-form-block stores it: shown
+        unless the trigger question was submitted and its answer says not."""
+        show_when = field.show_when_when
+        if not show_when or show_when == "always":
+            return True
+        target_field = [val for val in filtered_fields if val.id == show_when]
+        if not target_field:
+            return True
+        return target_field[0].should_show(
+            show_when_is=field.show_when_is, target_value=field.show_when_to
+        )
 
     def extract_data_from_request(self):
         form_data = json_body(self.request)
