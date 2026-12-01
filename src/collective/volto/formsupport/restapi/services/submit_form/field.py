@@ -12,6 +12,9 @@ from zope.i18n import translate
 
 validation_message_matcher = re.compile("Validation failed\(([^\)]+)\): ")
 
+# Show when, as volto-form-block stores it on a question with no `rules` list:
+# one rule in three fields (show_when_when / show_when_is / show_when_to). Read
+# as it always has been, for the forms of the sites that use it.
 def always():
     return True
 
@@ -34,6 +37,50 @@ show_when_validators = {
     "value_is": value_is,
     "value_is_not": value_is_not,
 }
+
+
+def _given(value):
+    """An answer as the non-empty strings it gives: a list answer gives each."""
+    values = value if isinstance(value, list) else [value]
+    return [str(item) for item in values if item is not None and str(item).strip() != ""]
+
+
+# Each condition, given the earlier question's answers and the rule's `value`.
+CONDITIONS = {
+    "always": lambda given, to: True,
+    "value_is": lambda given, to: to in given,
+    "value_is_not": lambda given, to: to not in given,
+    "filled": lambda given, to: bool(given),
+    "empty": lambda given, to: not given,
+}
+
+ACTIONS = ("show", "lock", "readonly")
+
+
+def is_complete(rule):
+    """Does the rule say what it reads: a question, or `always`? One whose
+    question has not been picked yet is not a rule yet, and decides nothing."""
+    return rule.get("condition") == "always" or bool(rule.get("question"))
+
+
+def rule_met(rule, answers):
+    """Does one rule hold, for answers {field_id: answer}?"""
+    condition = rule["condition"]
+    if condition not in CONDITIONS:
+        raise ValueError(f"A question's rule has an unknown condition: {condition!r}")
+    given = [] if condition == "always" else _given(answers.get(rule["question"]))
+    return CONDITIONS[condition](given, str(rule.get("value", "")))
+
+
+def rules_hold(rules, action, answers):
+    """Do all of a question's rules for `action` hold? None when it has none."""
+    for rule in rules:
+        if rule["action"] not in ACTIONS:
+            raise ValueError(f"A question's rule has an unknown action: {rule['action']!r}")
+    chosen = [rule for rule in rules if rule["action"] == action and is_complete(rule)]
+    if not chosen:
+        return None
+    return all(rule_met(rule, answers) for rule in chosen)
 
 
 def _as_mapping(display_values):
@@ -59,6 +106,19 @@ class Field:
         _attribute("show_when_when")
         _attribute("show_when_is")
         _attribute("show_when_to")
+        # What happens to the question when earlier answers say so: show,
+        # lock or read-only (rules_hold). A question carries these, or the
+        # one show-when rule above, not both.
+        self.rules = field_data.get("rules")
+        if self.rules is not None and any(
+            field_data.get(key) for key in ("show_when_when", "show_when_is", "show_when_to")
+        ):
+            raise ValueError(
+                f"question {field_data.get('field_id')!r} has both a rules list and show_when fields"
+            )
+        # The question's own value as stored on the form, which a read-only
+        # answer keeps.
+        self.stored_value = field_data.get("stored_value", "")
         _attribute("input_values")
         _attribute("widget")
         _attribute("use_as_reply_to")

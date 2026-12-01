@@ -5,6 +5,7 @@ from collective.volto.formsupport.restapi import GLOBAL_FORM_REGISTRY_RECORD_ID
 from collective.volto.formsupport.restapi.services.submit_form.field import (
     construct_field,
     construct_fields,
+    rules_hold,
 )
 from collective.volto.formsupport.utils import get_blocks
 from collective.volto.otp.utils import validate_email_token
@@ -57,30 +58,40 @@ class PostAdapter:
 
         filtered_fields = self.filter_parameters()
 
+        # Each answer by its question's field_id, as the rules name them.
+        answers = {
+            submitted["field_id"]: submitted.get("value")
+            for submitted in self.form_data.get("data", [])
+            if submitted.get("field_id") is not None
+        }
         errors = {}
         for field in filtered_fields:
-            show_when = field.show_when_when
-            should_show = True
-            if show_when and show_when != "always":
-                target_field = [
-                    val for val in filtered_fields if val.id == field.show_when_when
-                ]
-                # We're an array at this point
-                if target_field:
-                    target_field = target_field[0]
-                    should_show = (
-                        target_field.should_show(
-                            show_when_is=field.show_when_is, target_value=field.show_when_to
-                        )
-                        if target_field
-                        else True
-                    )
-
-            if should_show:
+            if field.rules is None:
+                # No rules list: the one show-when rule volto-form-block
+                # stores, read as it always has been.
+                if not self.shown_the_old_way(field, filtered_fields):
+                    continue
                 field_errors = field.validate(self.request)
-
                 if field_errors:
                     errors[field.field_id] = field_errors
+                continue
+            # Hidden by its show rules: the question does not apply, and an
+            # answer it could not be given is not refused.
+            if rules_hold(field.rules, "show", answers) is False:
+                continue
+            if rules_hold(field.rules, "lock", answers):
+                # A browser sends nothing for a locked (disabled) control.
+                errors[field.field_id] = {"locked": "This question can't be answered now"}
+                continue
+            if rules_hold(field.rules, "readonly", answers) and field.internal_value != field.stored_value:
+                # A browser sends a read-only control's value as it was.
+                errors[field.field_id] = {"readonly": "This answer can't be changed"}
+                continue
+
+            field_errors = field.validate(self.request)
+
+            if field_errors:
+                errors[field.field_id] = field_errors
 
         if errors:
             self.request.response.setStatus(400)
@@ -97,6 +108,20 @@ class PostAdapter:
         #     field.validate(request=self.request)
 
         return self.form_data
+
+    @staticmethod
+    def shown_the_old_way(field, filtered_fields):
+        """A question's show-when rule as volto-form-block stores it: shown
+        unless the trigger question was submitted and its answer says not."""
+        show_when = field.show_when_when
+        if not show_when or show_when == "always":
+            return True
+        target_field = [val for val in filtered_fields if val.id == show_when]
+        if not target_field:
+            return True
+        return target_field[0].should_show(
+            show_when_is=field.show_when_is, target_value=field.show_when_to
+        )
 
     def extract_data_from_request(self):
         form_data = json_body(self.request)
@@ -380,6 +405,9 @@ class PostAdapter:
                     # We're straying from how validations are serialized and deserialized here to make our lives easier.
                     #   Let's use a dictionary of {'validation_id': {'setting_id': 'setting_value'}} when working inside fields for simplicity.
                     "validations": validations_for_field,
+                    # The question's own value, which the submitted one replaces
+                    # above; a read-only answer must still be it.
+                    "stored_value": matching_field.get("value", ""),
                 }
             )
         return construct_fields(fields_data)
