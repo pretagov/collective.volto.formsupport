@@ -45,7 +45,7 @@ def _given(value):
     return [str(item) for item in values if item is not None and str(item).strip() != ""]
 
 
-# Each condition, given the earlier question's answers and the rule's `to`.
+# Each condition, given the earlier question's answers and the rule's `value`.
 CONDITIONS = {
     "always": lambda given, to: True,
     "value_is": lambda given, to: to in given,
@@ -60,16 +60,16 @@ ACTIONS = ("show", "lock", "readonly")
 def is_complete(rule):
     """Does the rule say what it reads: a question, or `always`? One whose
     question has not been picked yet is not a rule yet, and decides nothing."""
-    return rule.get("is") == "always" or bool(rule.get("when"))
+    return rule.get("condition") == "always" or bool(rule.get("question"))
 
 
 def rule_met(rule, answers):
     """Does one rule hold, for answers {field_id: answer}?"""
-    condition = rule["is"]
+    condition = rule["condition"]
     if condition not in CONDITIONS:
         raise ValueError(f"A question's rule has an unknown condition: {condition!r}")
-    given = [] if condition == "always" else _given(answers.get(rule["when"]))
-    return CONDITIONS[condition](given, str(rule.get("to", "")))
+    given = [] if condition == "always" else _given(answers.get(rule["question"]))
+    return CONDITIONS[condition](given, str(rule.get("value", "")))
 
 
 def rules_hold(rules, action, answers):

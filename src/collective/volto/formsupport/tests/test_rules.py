@@ -1,8 +1,8 @@
 """A question's rules, read on @submit-form.
 
 Each question can carry a list of rules, `rules`. A rule says what happens to
-the question (`action`) when an earlier question's answer (`when`, that
-question's `field_id`) meets a condition (`is`, and `to` where it compares):
+the question (`action`) when an earlier question's answer (`question`, that
+question's `field_id`) meets a `condition` (and a `value`, where it compares):
 
 - `show`: the question applies only while its show rules hold. Hidden, it is
   not checked: an answer it cannot be given is not refused.
@@ -87,7 +87,7 @@ class TestRules(unittest.TestCase):
     # show
 
     def test_a_hidden_question_is_not_checked(self):
-        rules = [{"@id": "r1", "action": "show", "when": "topic", "is": "value_is", "to": "other"}]
+        rules = [{"@id": "r1", "action": "show", "question": "topic", "condition": "value_is", "value": "other"}]
         response = self.submit(
             [question("topic"), short("detail", rules=rules)],
             answers(topic="news", detail="far too long"),
@@ -95,7 +95,7 @@ class TestRules(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
 
     def test_a_shown_question_is_checked(self):
-        rules = [{"@id": "r1", "action": "show", "when": "topic", "is": "value_is", "to": "other"}]
+        rules = [{"@id": "r1", "action": "show", "question": "topic", "condition": "value_is", "value": "other"}]
         response = self.submit(
             [question("topic"), short("detail", rules=rules)],
             answers(topic="other", detail="far too long"),
@@ -104,8 +104,8 @@ class TestRules(unittest.TestCase):
 
     def test_every_show_rule_must_hold(self):
         rules = [
-            {"@id": "r1", "action": "show", "when": "topic", "is": "value_is", "to": "other"},
-            {"@id": "r2", "action": "show", "when": "consent", "is": "filled"},
+            {"@id": "r1", "action": "show", "question": "topic", "condition": "value_is", "value": "other"},
+            {"@id": "r2", "action": "show", "question": "consent", "condition": "filled"},
         ]
         qs = [question("topic"), question("consent"), short("detail", rules=rules)]
         hidden = self.submit(qs, answers(topic="other", consent="", detail="far too long"))
@@ -124,9 +124,9 @@ class TestRules(unittest.TestCase):
         ]
         for is_, to, topic, shown in cases:
             with self.subTest(is_=is_, topic=topic):
-                rule = {"@id": "r1", "action": "show", "when": "topic", "is": is_}
+                rule = {"@id": "r1", "action": "show", "question": "topic", "condition": is_}
                 if to is not None:
-                    rule["to"] = to
+                    rule["value"] = to
                 response = self.submit(
                     [question("topic"), short("detail", rules=[rule])],
                     answers(topic=topic, detail="far too long"),
@@ -137,7 +137,7 @@ class TestRules(unittest.TestCase):
                     self.assertEqual(response.status_code, 200, response.text)
 
     def test_a_list_answer_matches_any_of_its_values(self):
-        rules = [{"@id": "r1", "action": "show", "when": "topics", "is": "value_is", "to": "other"}]
+        rules = [{"@id": "r1", "action": "show", "question": "topics", "condition": "value_is", "value": "other"}]
         response = self.submit(
             [question("topics", field_type="checkbox"), short("detail", rules=rules)],
             answers(topics=["news", "other"], detail="far too long"),
@@ -145,7 +145,7 @@ class TestRules(unittest.TestCase):
         self.assertIn("detail", self.errors(response))
 
     def test_an_unknown_condition_is_an_error(self):
-        rules = [{"@id": "r1", "action": "show", "when": "topic", "is": "resembles", "to": "x"}]
+        rules = [{"@id": "r1", "action": "show", "question": "topic", "condition": "resembles", "value": "x"}]
         # Raised, not guessed at: the submit fails rather than skip the rule.
         response = self.submit([question("topic"), short("detail", rules=rules)], answers(topic="x", detail="y"))
         self.assertEqual(response.status_code, 500, response.text)
@@ -153,26 +153,26 @@ class TestRules(unittest.TestCase):
     def test_a_rule_with_no_question_yet_decides_nothing(self):
         # An author adds a rule, then picks its question: saved in between, it
         # neither hides the question nor locks it.
-        rules = [{"@id": "r1", "action": "show", "is": "value_is"}, {"@id": "r2", "action": "lock", "is": "filled"}]
+        rules = [{"@id": "r1", "action": "show", "condition": "value_is"}, {"@id": "r2", "action": "lock", "condition": "filled"}]
         response = self.submit([short("detail", rules=rules)], answers(detail="far too long"))
         self.assertIn("maxCharacters", self.errors(response)["detail"])
 
     # lock
 
     def test_a_locked_question_takes_no_answer(self):
-        rules = [{"@id": "r1", "action": "lock", "is": "always"}]
+        rules = [{"@id": "r1", "action": "lock", "condition": "always"}]
         response = self.submit([question("ref", rules=rules)], answers(ref="typed in"))
         self.assertIn("locked", self.errors(response)["ref"])
 
     def test_a_lock_that_does_not_hold_leaves_the_question_open(self):
-        rules = [{"@id": "r1", "action": "lock", "when": "topic", "is": "value_is", "to": "closed"}]
+        rules = [{"@id": "r1", "action": "lock", "question": "topic", "condition": "value_is", "value": "closed"}]
         response = self.submit([question("topic"), question("ref", rules=rules)], answers(topic="open", ref="typed in"))
         self.assertEqual(response.status_code, 200, response.text)
 
     # read-only
 
     def test_a_read_only_answer_keeps_its_stored_value(self):
-        rules = [{"@id": "r1", "action": "readonly", "is": "always"}]
+        rules = [{"@id": "r1", "action": "readonly", "condition": "always"}]
         qs = [question("ref", value="ABC-1", rules=rules)]
         kept = self.submit(qs, answers(ref="ABC-1"))
         self.assertEqual(kept.status_code, 200, kept.text)
@@ -198,7 +198,7 @@ class TestRules(unittest.TestCase):
     def test_a_question_with_both_is_an_error(self):
         # Two rules for one question, which could disagree: refused, not one
         # silently winning.
-        rules = [{"@id": "r1", "action": "show", "when": "topic", "is": "value_is", "to": "other"}]
+        rules = [{"@id": "r1", "action": "show", "question": "topic", "condition": "value_is", "value": "other"}]
         response = self.submit(
             [question("topic"), short("detail", rules=rules, show_when_when="topic", show_when_to="news")],
             answers(topic="other", detail="x"),
