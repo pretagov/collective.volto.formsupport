@@ -146,6 +146,13 @@ class TestRules(unittest.TestCase):
         response = self.submit([question("topic"), short("detail", rules=rules)], answers(topic="x", detail="y"))
         self.assertEqual(response.status_code, 500, response.text)
 
+    def test_a_rule_with_no_question_yet_decides_nothing(self):
+        # An author adds a rule, then picks its question: saved in between, it
+        # neither hides the question nor locks it.
+        rules = [{"@id": "r1", "action": "show", "is": "value_is"}, {"@id": "r2", "action": "lock", "is": "filled"}]
+        response = self.submit([short("detail", rules=rules)], answers(detail="far too long"))
+        self.assertIn("maxCharacters", self.errors(response)["detail"])
+
     # lock
 
     def test_a_locked_question_takes_no_answer(self):

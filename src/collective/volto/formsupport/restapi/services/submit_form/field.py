@@ -30,6 +30,12 @@ CONDITIONS = {
 ACTIONS = ("show", "lock", "readonly")
 
 
+def is_complete(rule):
+    """Does the rule say what it reads: a question, or `always`? One whose
+    question has not been picked yet is not a rule yet, and decides nothing."""
+    return rule.get("is") == "always" or bool(rule.get("when"))
+
+
 def rule_met(rule, answers):
     """Does one rule hold, for answers {field_id: answer}?"""
     condition = rule["is"]
@@ -44,7 +50,7 @@ def rules_hold(rules, action, answers):
     for rule in rules:
         if rule["action"] not in ACTIONS:
             raise ValueError(f"A question's rule has an unknown action: {rule['action']!r}")
-    chosen = [rule for rule in rules if rule["action"] == action]
+    chosen = [rule for rule in rules if rule["action"] == action and is_complete(rule)]
     if not chosen:
         return None
     return all(rule_met(rule, answers) for rule in chosen)
