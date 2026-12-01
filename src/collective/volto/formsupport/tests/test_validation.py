@@ -94,7 +94,6 @@ class TestMailSend(unittest.TestCase):
                         "field_type": "text",
                         "label": "Short text",
                         "required": False,
-                        "show_when_when": "always",
                         "validations": ["maxCharacters"],
                         # validationSettings keys are `<validation>-<setting>`;
                         # a key without the dash is skipped silently.
@@ -184,7 +183,6 @@ class TestMailSend(unittest.TestCase):
                         "inNumericRange": {"maxval": "7", "minval": "2"},
                         "label": "My field",
                         "required": False,
-                        "show_when_when": "always",
                         "validationSettings": {"maxval": "7", "minval": "2"},
                         "validations": ["inNumericRange"],
                     }
