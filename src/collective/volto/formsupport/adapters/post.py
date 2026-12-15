@@ -401,7 +401,10 @@ class PostAdapter:
                     **submitted_field,
                     "id": submitted_field["field_id"],  # Ensure we always use the submitted field id
                     "display_value_mapping": matching_field.get("display_values"),
-                    "custom_field_id": self.block.get(submitted_field["field_id"]),
+                    # The question's own custom id, else the block's id
+                    # mapping (a key named by the question's id).
+                    "custom_field_id": matching_field.get("custom_field_id")
+                    or self.block.get(submitted_field["field_id"]),
                     # We're straying from how validations are serialized and deserialized here to make our lives easier.
                     #   Let's use a dictionary of {'validation_id': {'setting_id': 'setting_value'}} when working inside fields for simplicity.
                     "validations": validations_for_field,
